@@ -2,22 +2,21 @@
 
 Monitor your [Claude.ai](https://claude.ai) usage on a Windows desktop and get reports via Telegram.
 
-- Polls the claude.ai usage API every **5 minutes** — no browser required after initial setup
+- Calls the claude.ai usage API at report time — no browser required after initial setup
 - Sends a formatted usage report to your **Telegram** chat on demand or on a **hourly schedule**
+- Quiet hours: no reports sent 03:00–09:59 local time
 - Keeps the **Claude Telegram bot** alive with a supervisor + watchdog that auto-restarts on crash or wedge
 
 ## What it does
 
 ```
-claude.ai API
-     │  every 5 min (Task Scheduler)
-     ▼
-usage-capture.ps1 ──► usage.json
-                            │
-         ┌──────────────────┘
-         │  hourly (Task Scheduler) or on demand
-         ▼
-usage-send.ps1──► Telegram chat
+Hourly (Task Scheduler) or on demand
+          │
+          ▼
+usage-capture.ps1 → claude.ai API → usage.json
+          │
+          ▼
+usage-send.ps1 → Telegram chat
 ```
 
 The bot supervisor (`start-telegram.ps1`) keeps `claude.exe --channels` running and restarts it if it crashes. The watchdog (`telegram-watchdog.ps1`) probes the Telegram API every 3 minutes and kills wedged processes so the supervisor can respawn them.
@@ -75,22 +74,19 @@ New-Item -ItemType Directory -Force "$env:USERPROFILE\.claude\usage-capture"
 New-Item -ItemType Directory -Force "$env:USERPROFILE\.claude\logs"
 ```
 
-### 4. Register the usage Scheduled Tasks
+### 4. Register the usage Scheduled Task
 
 ```powershell
 .\scheduler\register-usage-tasks.ps1
 ```
 
-This creates two tasks:
-- **ClaudeUsageCapture** — runs `usage-capture.ps1` every 5 minutes, writes `usage.json`
-- **ClaudeUsageReport** — runs `usage-report.ps1` every hour (skips 03:00–09:59 local time)
+This creates one task:
+- **ClaudeUsageReport** — runs `usage-report.ps1` every hour at :00 (skips 03:00–09:59 local time)
 
-Verify the first capture worked:
+Test it immediately:
 
 ```powershell
-schtasks /Run /TN ClaudeUsageCapture
-Start-Sleep 5
-Get-Content "$env:USERPROFILE\.claude\usage-capture\usage.json"
+schtasks /Run /TN ClaudeUsageReport
 ```
 
 ### 5. Start the Telegram bot
@@ -122,21 +118,20 @@ The usage API requires your browser session cookies. Extract them once from DevT
 2. Press **F12** → **Network** tab
 3. Reload the page and filter requests by `usage`
 4. Click the `/api/organizations/.../usage` request
-5. From **Request Headers**, copy:
-   - `anthropic-device-id` → `$DeviceId`
-   - `Cookie` header — extract:
-     - `sessionKey=...` → `$SessionKey`
-     - `cf_clearance=...` → `$CfClearance`
-6. The organization GUID is in the URL: `/api/organizations/<guid>/usage` → `$OrgId`
+5. Right-click → **Copy → Copy as cURL (bash)**
+6. From the copied command extract:
+   - `anthropic-device-id` header → `$DeviceId`
+   - `Cookie` header — extract `sessionKey=...` → `$SessionKey` and `cf_clearance=...` → `$CfClearance`
+7. The organization GUID is in the URL: `/api/organizations/<guid>/usage` → `$OrgId`
 
-> **Note:** `cf_clearance` expires periodically (days to weeks). When `usage-capture.log` shows `ERROR HTTP 403`, repeat the extraction steps and update `config.ps1`.
+> **Note:** `cf_clearance` expires periodically (days to weeks). When `usage-report.log` shows `ERROR HTTP 403`, repeat the extraction steps and update `config.ps1`.
 
 ## Usage
 
 ### On-demand report to Telegram
 
 ```powershell
-powershell.exe -ExecutionPolicy Bypass -File usage-capture\usage-send.ps1
+powershell.exe -ExecutionPolicy Bypass -File usage-capture\usage-report.ps1 -Force
 ```
 
 ### Print to terminal
@@ -164,10 +159,10 @@ ClaudeUsageMonitorByDesktop/
 ├── .gitignore                      Excludes config.ps1 and logs
 │
 ├── usage-capture/
-│   ├── usage-capture.ps1           Polls claude.ai API → usage.json
+│   ├── usage-capture.ps1           Calls claude.ai API → usage.json
 │   ├── usage-format.ps1            Formats usage.json for display
 │   ├── usage-send.ps1              Formats + sends to Telegram
-│   └── usage-report.ps1            Hourly wrapper (skips quiet hours)
+│   └── usage-report.ps1            Hourly wrapper: capture + send (skips quiet hours)
 │
 ├── bot/
 │   ├── start-telegram.ps1          Supervisor: launches claude.exe --channels
@@ -178,7 +173,7 @@ ClaudeUsageMonitorByDesktop/
 │   └── TelegramWatchdog.bat         Drop into Startup folder for auto-launch
 │
 └── scheduler/
-    ├── register-usage-tasks.ps1    Registers ClaudeUsageCapture + ClaudeUsageReport
+    ├── register-usage-tasks.ps1    Registers ClaudeUsageReport (hourly)
     └── register-bot-task.ps1       Registers ClaudeTelegramBot (boot + logon trigger)
 ```
 
@@ -186,9 +181,9 @@ ClaudeUsageMonitorByDesktop/
 
 | Symptom | Check |
 |---|---|
-| `usage.json` not updating | `Get-Content "$env:USERPROFILE\.claude\logs\usage-capture.log" -Tail 20` |
+| No Telegram messages | `Get-Content "$env:USERPROFILE\.claude\logs\usage-report.log" -Tail 20` |
 | HTTP 403 from capture | `cf_clearance` cookie expired — re-extract from browser |
-| No Telegram messages | Check `usage-report.log`; verify `$BotToken` and `$ChatId` in `config.ps1` |
+| HTTP 401 from capture | `sessionKey` expired — re-extract from browser |
 | Bot not responding | Check `claude-telegram.log`; look for crash reason |
 | Bot wedged (silent) | Check `telegram-watchdog.log`; watchdog should kill & respawn within 3 min |
 

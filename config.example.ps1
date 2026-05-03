@@ -16,5 +16,9 @@ $SessionKey  = "YOUR_SESSION_KEY"   # sessionKey cookie value
 $CfClearance = "YOUR_CF_CLEARANCE"  # cf_clearance cookie value
 
 # --- Telegram ---
-$BotToken = "YOUR_TELEGRAM_BOT_TOKEN"   # from @BotFather
-$ChatId   = "YOUR_TELEGRAM_CHAT_ID"     # your personal chat ID (numeric)
+$BotToken  = "YOUR_TELEGRAM_BOT_TOKEN"   # from @BotFather
+$ChatId    = "YOUR_TELEGRAM_CHAT_ID"     # your personal chat ID (numeric)
+
+# --- Quiet hours (no reports sent between QuietFrom:00 and QuietTo:59) ---
+$QuietFrom = 3    # 03:00
+$QuietTo   = 9    # 09:59
