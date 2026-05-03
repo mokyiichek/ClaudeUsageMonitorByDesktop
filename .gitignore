@@ -1,0 +1,3 @@
+config.ps1
+*.log
+usage-capture/usage.json
